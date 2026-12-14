@@ -4,6 +4,10 @@
 
 **CueMark** (`dev.cuemark.app`) is a native macOS presentation and screen-annotation utility written in Rust (`objc2`, AppKit, CoreGraphics, QuartzCore, and ScreenCaptureKit), modeled after [Presentify](https://presentify.compzets.com/). It lets you draw anywhere on screen, switch to a clean whiteboard, highlight cursor clicks, focus viewers with a spotlight, and magnify live screen content.
 
+| ![Screen Annotation & Floating Control Bar](docs/screenshots/annotate-canvas.png)<br/>**Screen Annotation & Floating Control Bar** | ![Live Screen Zoom, Spotlight & Cursor Highlight](docs/screenshots/zoom-spotlight.png)<br/>**Live Screen Zoom, Spotlight & Cursor Highlight** |
+| :---: | :---: |
+| ![Whiteboard Mode & Shortcuts HUD](docs/screenshots/whiteboard-hud.png)<br/>**Whiteboard Mode & Shortcuts HUD** | ![Native 7-Tab macOS Preferences](docs/screenshots/preferences-general.png)<br/>**Native 7-Tab macOS Preferences** |
+
 ## Features
 
 - **Screen Annotation (`⌃A` / `⌃⌥A` without controls)**:
