@@ -4,6 +4,10 @@
 
 **CueMark**（`dev.cuemark.app`）是一款使用 Rust（`objc2`、AppKit、CoreGraphics、QuartzCore、ScreenCaptureKit）开发的原生 macOS 屏幕批注与演示辅助工具，功能设计对标 [Presentify](https://presentify.compzets.com/)。支持全局屏幕绘图、独立白板、光标高亮与点击涟漪、聚光灯遮罩以及实时硬件加速屏幕缩放。
 
+| ![屏幕批注与悬浮控制栏](docs/screenshots/annotate-canvas.png)<br/>**屏幕批注与悬浮控制栏** | ![实时屏幕缩放、聚光灯与光标高亮](docs/screenshots/zoom-spotlight.png)<br/>**实时屏幕缩放、聚光灯与光标高亮** |
+| :---: | :---: |
+| ![白板模式与快捷键面板](docs/screenshots/whiteboard-hud.png)<br/>**白板模式与快捷键面板** | ![原生 7 标签页 macOS 偏好设置](docs/screenshots/preferences-general.png)<br/>**原生 7 标签页 macOS 偏好设置** |
+
 ## 核心功能
 
 - **屏幕批注（`⌃A` / 无控制栏模式 `⌃⌥A`）**：

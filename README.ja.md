@@ -4,6 +4,10 @@
 
 **CueMark**（`dev.cuemark.app`）は、Rust（`objc2`、AppKit、CoreGraphics、QuartzCore、ScreenCaptureKit）で実装されたネイティブ macOS 向け画面注釈・プレゼンテーション支援アプリです。[Presentify](https://presentify.compzets.com/) をモデルに、画面上への直接描画、ホワイトボード、カーソル強調、スポットライト、ライブ画面ズームを提供します。
 
+| ![画面注釈＆フローティングコントロールバー](docs/screenshots/annotate-canvas.png)<br/>**画面注釈＆フローティングコントロールバー** | ![ライブ画面ズーム・スポットライト・カーソル強調](docs/screenshots/zoom-spotlight.png)<br/>**ライブ画面ズーム・スポットライト・カーソル強調** |
+| :---: | :---: |
+| ![ホワイトボードモード＆ショートカット HUD](docs/screenshots/whiteboard-hud.png)<br/>**ホワイトボードモード＆ショートカット HUD** | ![ネイティブ 7 タブ macOS 設定ウィンドウ](docs/screenshots/preferences-general.png)<br/>**ネイティブ 7 タブ macOS 設定ウィンドウ** |
+
 ## 主な機能
 
 - **画面注釈（`⌃A` / コントロールバー非表示 `⌃⌥A`）**:
