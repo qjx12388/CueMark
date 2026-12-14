@@ -11,8 +11,50 @@ if [[ "${1:-}" == "--debug" ]]; then
   CARGO_FLAGS=()
 fi
 
-echo "Building cuemark ($PROFILE)..."
-cargo build "${CARGO_FLAGS[@]}"
+TARGET="${TARGET:-}"
+SKIP_BUILD="${SKIP_BUILD:-0}"
+CARGO_LOCKED="${CARGO_LOCKED:-0}"
+PACKAGE_DMG="${PACKAGE_DMG:-0}"
+PACKAGE_ZIP="${PACKAGE_ZIP:-0}"
+VERSION="${VERSION:-$(plutil -extract CFBundleShortVersionString raw "$ROOT_DIR/resources/Info.plist")}"
+
+case "$TARGET" in
+  "")
+    ARCH="$(uname -m)"
+    ;;
+  aarch64-apple-darwin)
+    ARCH="arm64"
+    ;;
+  x86_64-apple-darwin)
+    ARCH="x86_64"
+    ;;
+  universal)
+    ARCH="universal"
+    ;;
+  *)
+    echo "Unsupported TARGET: $TARGET (expected unset, aarch64-apple-darwin, x86_64-apple-darwin, or universal)" >&2
+    exit 1
+    ;;
+esac
+
+if [[ "$CARGO_LOCKED" == "1" ]]; then
+  CARGO_FLAGS+=(--locked)
+fi
+
+if [[ "$SKIP_BUILD" != "1" ]]; then
+  if [[ "$TARGET" == "universal" ]]; then
+    for triple in aarch64-apple-darwin x86_64-apple-darwin; do
+      echo "Building cuemark ($PROFILE, $triple)..."
+      cargo build "${CARGO_FLAGS[@]}" --target "$triple"
+    done
+  elif [[ -n "$TARGET" ]]; then
+    echo "Building cuemark ($PROFILE, $TARGET)..."
+    cargo build "${CARGO_FLAGS[@]}" --target "$TARGET"
+  else
+    echo "Building cuemark ($PROFILE)..."
+    cargo build "${CARGO_FLAGS[@]}"
+  fi
+fi
 
 APP_DIR="$ROOT_DIR/dist/CueMark.app"
 CONTENTS_DIR="$APP_DIR/Contents"
@@ -22,9 +64,20 @@ RESOURCES_DIR="$CONTENTS_DIR/Resources"
 rm -rf "$APP_DIR"
 mkdir -p "$MACOS_DIR" "$RESOURCES_DIR"
 
-cp "$ROOT_DIR/target/$PROFILE/cuemark" "$MACOS_DIR/cuemark"
-chmod +x "$MACOS_DIR/cuemark"
+if [[ "$TARGET" == "universal" ]]; then
+  lipo -create \
+    "$ROOT_DIR/target/aarch64-apple-darwin/$PROFILE/cuemark" \
+    "$ROOT_DIR/target/x86_64-apple-darwin/$PROFILE/cuemark" \
+    -output "$MACOS_DIR/cuemark"
+elif [[ -n "$TARGET" ]]; then
+  cp "$ROOT_DIR/target/$TARGET/$PROFILE/cuemark" "$MACOS_DIR/cuemark"
+else
+  cp "$ROOT_DIR/target/$PROFILE/cuemark" "$MACOS_DIR/cuemark"
+fi
+chmod 755 "$MACOS_DIR/cuemark"
+printf 'APPL????' > "$CONTENTS_DIR/PkgInfo"
 cp "$ROOT_DIR/resources/Info.plist" "$CONTENTS_DIR/Info.plist"
+plutil -replace CFBundleShortVersionString -string "$VERSION" "$CONTENTS_DIR/Info.plist"
 
 ICON_SOURCE="$ROOT_DIR/resources/AppIcon.icns"
 if [[ -f "$ICON_SOURCE" ]]; then
@@ -99,7 +152,42 @@ PYEOF
   rm -rf "$(dirname "$ICONSET_DIR")"
 fi
 
+if [[ "$PACKAGE_DMG" == "1" || "$PACKAGE_ZIP" == "1" ]]; then
+  if [[ ! -s "$RESOURCES_DIR/AppIcon.icns" ]]; then
+    echo "Expected non-empty $RESOURCES_DIR/AppIcon.icns for release packaging" >&2
+    exit 1
+  fi
+fi
+
 plutil -lint "$CONTENTS_DIR/Info.plist"
 codesign --force --deep --sign - "$APP_DIR"
 codesign --verify --deep --strict "$APP_DIR"
-echo "Bundled and verified: $APP_DIR"
+echo "Bundled and verified: $APP_DIR (archs: $(lipo -archs "$MACOS_DIR/cuemark"))"
+
+if [[ "$PACKAGE_DMG" == "1" ]]; then
+  DMG_PATH="$ROOT_DIR/dist/CueMark-${VERSION}-macos-${ARCH}.dmg"
+  STAGING_DIR="$(mktemp -d "${TMPDIR:-/tmp}/cuemark-dmg.XXXXXX")"
+  ditto "$APP_DIR" "$STAGING_DIR/CueMark.app"
+  ln -s /Applications "$STAGING_DIR/Applications"
+  dmg_ok=0
+  for attempt in 1 2 3; do
+    if hdiutil create -volname "CueMark" -srcfolder "$STAGING_DIR" -ov -format UDZO "$DMG_PATH"; then
+      dmg_ok=1
+      break
+    fi
+    sleep 2
+  done
+  rm -rf "$STAGING_DIR"
+  if [[ "$dmg_ok" -ne 1 ]]; then
+    echo "hdiutil create failed after 3 attempts for $DMG_PATH" >&2
+    exit 1
+  fi
+  echo "Packaged DMG: $DMG_PATH"
+fi
+
+if [[ "$PACKAGE_ZIP" == "1" ]]; then
+  ZIP_PATH="$ROOT_DIR/dist/CueMark-${VERSION}-macos-${ARCH}.zip"
+  rm -f "$ZIP_PATH"
+  ditto -c -k --keepParent "$APP_DIR" "$ZIP_PATH"
+  echo "Packaged ZIP: $ZIP_PATH"
+fi
