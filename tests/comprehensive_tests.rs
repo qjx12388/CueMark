@@ -11,14 +11,20 @@ use cuemark::geometry::{
     normalized_fullscreen_zoom_rect, normalized_lens_contents_rect, pressure_width,
     quadratic_midpoints, snap_angle_15, snap_rect_aspect, snap_straight_line,
 };
+use cuemark::software_render::{export_canvas_png, render_canvas_to_buffer};
+#[cfg(target_os = "macos")]
 use cuemark::platform::annotate_view::draw_canvas_in_context;
+#[cfg(target_os = "macos")]
 use cuemark::platform::screen_capture::capture_annotated_screenshot;
+#[cfg(target_os = "macos")]
 use objc2_core_foundation::{CFString, CFURL};
+#[cfg(target_os = "macos")]
 use objc2_core_graphics::{
     CGBitmapContextCreate, CGBitmapContextCreateImage, CGBitmapContextGetBytesPerRow,
     CGBitmapContextGetData, CGColorSpace, CGContext, CGImage, CGImageAlphaInfo,
     CGImageByteOrderInfo,
 };
+#[cfg(target_os = "macos")]
 use objc2_image_io::CGImageDestination;
 
 fn mods(shift: bool, option: bool, control: bool, command: bool) -> Modifiers {
@@ -512,6 +518,7 @@ zoom_level = 99.0
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[cfg(target_os = "macos")]
 #[test]
 fn coregraphics_renders_all_primitives_and_exports_valid_png() {
     let mut cfg = AppConfig::default();
@@ -722,6 +729,7 @@ fn coregraphics_renders_all_primitives_and_exports_valid_png() {
     let _ = std::fs::remove_dir_all(&temp_dir);
 }
 
+#[cfg(target_os = "macos")]
 fn render_offscreen<F>(
     logical_size: Size,
     scale: f64,
@@ -775,11 +783,13 @@ where
     (pixels, bpr, img)
 }
 
+#[cfg(target_os = "macos")]
 fn read_pixel_bgra(pixels: &[u8], bpr: usize, x: usize, y: usize) -> [u8; 4] {
     let off = y * bpr + x * 4;
     [pixels[off], pixels[off + 1], pixels[off + 2], pixels[off + 3]]
 }
 
+#[cfg(target_os = "macos")]
 fn region_has_ink(pixels: &[u8], bpr: usize, x0: usize, y0: usize, x1: usize, y1: usize) -> bool {
     for y in y0..y1 {
         for x in x0..x1 {
@@ -792,6 +802,7 @@ fn region_has_ink(pixels: &[u8], bpr: usize, x0: usize, y0: usize, x1: usize, y1
     false
 }
 
+#[cfg(target_os = "macos")]
 fn parse_png_ihdr_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
     if bytes.len() < 24 || &bytes[12..16] != b"IHDR" {
         return None;
@@ -801,6 +812,7 @@ fn parse_png_ihdr_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
     Some((w, h))
 }
 
+#[cfg(target_os = "macos")]
 fn write_png(image: &CGImage, path: &std::path::Path) {
     let url = CFURL::from_file_path(path).unwrap();
     let png_type = CFString::from_str("public.png");
@@ -809,4 +821,71 @@ fn write_png(image: &CGImage, path: &std::path::Path) {
         dest.add_image(image, None);
         assert!(dest.finalize());
     }
+}
+
+#[test]
+fn software_renderer_draws_all_primitives_and_exports_valid_png() {
+    let temp_dir = std::env::temp_dir().join(format!(
+        "cuemark-sw-integration-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&temp_dir);
+
+    let mut cfg = AppConfig::default();
+    cfg.annotate.save_folder = temp_dir.clone();
+    cfg.annotate.copy_screenshot_to_clipboard = false;
+
+    let mut engine = CanvasEngine::new(&cfg);
+    engine.set_tool(Tool::Freehand);
+    engine.select_favorite_color(0);
+    engine.pointer_down(Point::new(40.0, 40.0), 0.3, Modifiers::default(), 0.0);
+    engine.pointer_drag(Point::new(150.0, 75.0), 0.9, Modifiers::default());
+    engine.pointer_up(Point::new(240.0, 50.0), 0.5, Modifiers::default(), 0.0);
+
+    engine.set_tool(Tool::Highlighter);
+    engine.select_gradient_color();
+    engine.pointer_down(Point::new(40.0, 130.0), 1.0, Modifiers::default(), 0.0);
+    engine.pointer_drag(Point::new(180.0, 135.0), 1.0, Modifiers::default());
+    engine.pointer_up(Point::new(260.0, 130.0), 1.0, Modifiers::default(), 0.0);
+
+    engine.set_tool(Tool::Arrow);
+    engine.select_favorite_color(1);
+    engine.pointer_down(Point::new(300.0, 60.0), 1.0, Modifiers::default(), 0.0);
+    engine.pointer_up(Point::new(480.0, 120.0), 1.0, Modifiers::default(), 0.0);
+
+    engine.set_tool(Tool::Rectangle);
+    engine.select_favorite_color(2);
+    engine.pointer_down(Point::new(500.0, 40.0), 1.0, Modifiers::default(), 0.0);
+    engine.pointer_up(Point::new(620.0, 130.0), 1.0, Modifiers::default(), 0.0);
+
+    engine.set_tool(Tool::Circle);
+    engine.select_favorite_color(4);
+    engine.pointer_down(Point::new(50.0, 210.0), 1.0, mods(false, true, false, false), 0.0);
+    engine.pointer_up(Point::new(170.0, 320.0), 1.0, mods(false, true, false, false), 0.0);
+
+    engine.add_text(
+        Point::new(260.0, 230.0),
+        "CueMark Cross-Platform".to_string(),
+        Size::new(260.0, 40.0),
+        Modifiers::default(),
+        0.0,
+    );
+
+    let logical = Size::new(720.0, 400.0);
+    let buf = render_canvas_to_buffer(&engine, &cfg, 720, 400, 1.0, None);
+    assert_eq!(buf.pixels.len(), 720 * 400 * 4);
+
+    engine.set_active_layer(CanvasLayer::Whiteboard);
+    cfg.whiteboard.background_color = cfg.whiteboard.presets[2].color;
+    cfg.whiteboard.opacity = 0.8;
+    let (path, exported_buf) = export_canvas_png(&engine, &cfg, logical, 2.0, None).unwrap();
+    assert_eq!((exported_buf.width, exported_buf.height), (1440, 800));
+    let raw = std::fs::read(&path).unwrap();
+    assert!(raw.starts_with(b"\x89PNG\r\n\x1a\n"));
+
+    let decoder = png::Decoder::new(std::io::Cursor::new(&raw));
+    let reader = decoder.read_info().unwrap();
+    assert_eq!((reader.info().width, reader.info().height), (1440, 800));
+
+    let _ = std::fs::remove_dir_all(&temp_dir);
 }

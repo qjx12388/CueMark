@@ -6,3 +6,4 @@ pub mod geometry;
 pub mod hotkeys;
 pub mod permissions;
 pub mod platform;
+pub mod software_render;

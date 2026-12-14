@@ -50,7 +50,23 @@ fn hex(s: &str) -> Rgba {
 fn home_dir() -> Option<PathBuf> {
     std::env::var_os("HOME")
         .filter(|s| !s.is_empty())
+        .or_else(|| std::env::var_os("USERPROFILE").filter(|s| !s.is_empty()))
         .map(PathBuf::from)
+}
+
+pub fn default_font_family() -> &'static str {
+    #[cfg(target_os = "macos")]
+    {
+        "Helvetica Neue"
+    }
+    #[cfg(target_os = "windows")]
+    {
+        "Segoe UI"
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        "Sans"
+    }
 }
 
 fn default_save_folder() -> PathBuf {
@@ -151,7 +167,7 @@ impl Default for AnnotateConfig {
             line_width: 4.0,
             highlighter_width: 22.0,
             highlighter_opacity: 0.38,
-            font_family: "Helvetica Neue".to_string(),
+            font_family: default_font_family().to_string(),
             font_size: 24.0,
             auto_erase: false,
             auto_erase_delay_secs: 2.5,
@@ -188,7 +204,7 @@ impl AnnotateConfig {
             }
         }
         if self.font_family.trim().is_empty() {
-            self.font_family = "Helvetica Neue".to_string();
+            self.font_family = default_font_family().to_string();
         }
     }
 }
@@ -445,6 +461,28 @@ impl ShortcutSpec {
         out
     }
 
+    pub fn desktop_display_label(&self) -> String {
+        let mut parts: Vec<&str> = Vec::new();
+        if self.ctrl {
+            parts.push("Ctrl");
+        }
+        if self.alt {
+            parts.push("Alt");
+        }
+        if self.shift {
+            parts.push("Shift");
+        }
+        if self.cmd {
+            parts.push("Super");
+        }
+        let key = format_desktop_key_label(&self.key);
+        if parts.is_empty() {
+            key
+        } else {
+            format!("{}+{key}", parts.join("+"))
+        }
+    }
+
     pub fn matches_key(&self, key: &str, ctrl: bool, alt: bool, shift: bool, cmd: bool) -> bool {
         if self.key.trim().is_empty() {
             return false;
@@ -498,6 +536,33 @@ fn format_key_label(raw: &str) -> String {
         "down" | "arrowdown" => "↓".to_string(),
         "left" | "arrowleft" => "←".to_string(),
         "right" | "arrowright" => "→".to_string(),
+        other if other.len() == 1 && other.as_bytes()[0].is_ascii_alphabetic() => {
+            other.to_ascii_uppercase()
+        }
+        other
+            if other
+                .strip_prefix('f')
+                .and_then(|n| n.parse::<u8>().ok())
+                .is_some_and(|n| (1..=20).contains(&n)) =>
+        {
+            other.to_ascii_uppercase()
+        }
+        other => other.to_string(),
+    }
+}
+
+fn format_desktop_key_label(raw: &str) -> String {
+    match normalize_key(raw).as_str() {
+        "backspace" => "Backspace".to_string(),
+        "delete" | "forwarddelete" => "Del".to_string(),
+        "escape" => "Esc".to_string(),
+        "return" => "Enter".to_string(),
+        "tab" => "Tab".to_string(),
+        "space" => "Space".to_string(),
+        "up" | "arrowup" => "Up".to_string(),
+        "down" | "arrowdown" => "Down".to_string(),
+        "left" | "arrowleft" => "Left".to_string(),
+        "right" | "arrowright" => "Right".to_string(),
         other if other.len() == 1 && other.as_bytes()[0].is_ascii_alphabetic() => {
             other.to_ascii_uppercase()
         }
@@ -666,13 +731,40 @@ pub struct AppConfig {
 
 impl AppConfig {
     pub fn config_path() -> PathBuf {
-        match home_dir() {
-            Some(home) => home
-                .join("Library")
-                .join("Application Support")
-                .join("CueMark")
-                .join("config.toml"),
-            None => PathBuf::from("config.toml"),
+        #[cfg(target_os = "macos")]
+        {
+            match home_dir() {
+                Some(home) => home
+                    .join("Library")
+                    .join("Application Support")
+                    .join("CueMark")
+                    .join("config.toml"),
+                None => PathBuf::from("config.toml"),
+            }
+        }
+        #[cfg(target_os = "windows")]
+        {
+            if let Some(appdata) = std::env::var_os("APPDATA").filter(|s| !s.is_empty()) {
+                return PathBuf::from(appdata).join("CueMark").join("config.toml");
+            }
+            match home_dir() {
+                Some(home) => home
+                    .join("AppData")
+                    .join("Roaming")
+                    .join("CueMark")
+                    .join("config.toml"),
+                None => PathBuf::from("config.toml"),
+            }
+        }
+        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+        {
+            if let Some(xdg) = std::env::var_os("XDG_CONFIG_HOME").filter(|s| !s.is_empty()) {
+                return PathBuf::from(xdg).join("cuemark").join("config.toml");
+            }
+            match home_dir() {
+                Some(home) => home.join(".config").join("cuemark").join("config.toml"),
+                None => PathBuf::from("config.toml"),
+            }
         }
     }
 
@@ -743,7 +835,7 @@ mod tests {
         let cfg = AppConfig::default();
         assert!(cfg.shortcuts.conflicts().is_empty());
         assert_eq!(cfg.annotate.line_width, 4.0);
-        assert_eq!(cfg.annotate.font_family, "Helvetica Neue");
+        assert_eq!(cfg.annotate.font_family, default_font_family());
         assert_eq!(cfg.whiteboard.presets.len(), 3);
         assert_eq!(cfg.whiteboard.presets[0].color, hex("#FFFFFF"));
         assert_eq!(cfg.whiteboard.presets[1].color, hex("#141416"));
@@ -766,7 +858,7 @@ zoom_level = 0.25
         let clean = parsed.sanitized();
         assert_eq!(clean.annotate.line_width, 32.0);
         assert!(clean.annotate.auto_erase);
-        assert_eq!(clean.annotate.font_family, "Helvetica Neue");
+        assert_eq!(clean.annotate.font_family, default_font_family());
         assert_eq!(clean.zoom.zoom_level, 1.5);
         assert!(clean.shortcuts.conflicts().is_empty());
     }
@@ -786,6 +878,12 @@ zoom_level = 0.25
         let loaded = AppConfig::load_from(&path).unwrap();
         assert_eq!(loaded, cfg);
 
+        // Verify saving again cleanly overwrites existing config file across OSes
+        cfg.zoom.zoom_level = 4.25;
+        cfg.save_to(&path).unwrap();
+        let reloaded = AppConfig::load_from(&path).unwrap();
+        assert_eq!(reloaded, cfg);
+
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -796,6 +894,10 @@ zoom_level = 0.25
         assert_eq!(cfg.annotate_no_controls.display_label(), "⌃⌥A");
         assert_eq!(cfg.clear.display_label(), "⌫");
         assert_eq!(cfg.save.display_label(), "S");
+        assert_eq!(cfg.annotate.desktop_display_label(), "Ctrl+A");
+        assert_eq!(cfg.annotate_no_controls.desktop_display_label(), "Ctrl+Alt+A");
+        assert_eq!(cfg.clear.desktop_display_label(), "Backspace");
+        assert_eq!(cfg.save.desktop_display_label(), "S");
 
         assert!(cfg.annotate.matches_key("a", true, false, false, false));
         assert!(!cfg.annotate.matches_key("a", false, false, false, false));

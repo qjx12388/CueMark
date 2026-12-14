@@ -2,7 +2,7 @@
 
 **English** | [简体中文](README.zh-CN.md) | [日本語](README.ja.md) | [Español](README.es.md) | [العربية](README.ar.md)
 
-**CueMark** (`dev.cuemark.app`) is a native macOS presentation and screen-annotation utility written in Rust (`objc2`, AppKit, CoreGraphics, QuartzCore, and ScreenCaptureKit), modeled after [Presentify](https://presentify.compzets.com/). It lets you draw anywhere on screen, switch to a clean whiteboard, highlight cursor clicks, focus viewers with a spotlight, and magnify live screen content.
+**CueMark** (`dev.cuemark.app`) is a cross-platform screen-annotation and presentation utility written in Rust, modeled after [Presentify](https://presentify.compzets.com/). On **macOS**, it runs natively on `objc2`, AppKit, CoreGraphics, QuartzCore, and ScreenCaptureKit; on **Windows** and **Linux**, it runs via `eframe`/`egui`, system tray (`tray-icon`/`ksni`), native capture, and global hotkeys. It lets you draw anywhere on screen, switch to a clean whiteboard, highlight cursor clicks, focus viewers with a spotlight, and magnify live screen content.
 
 | ![Screen Annotation & Floating Control Bar](docs/screenshots/annotate-canvas.png)<br/>**Screen Annotation & Floating Control Bar** | ![Live Screen Zoom, Spotlight & Cursor Highlight](docs/screenshots/zoom-spotlight.png)<br/>**Live Screen Zoom, Spotlight & Cursor Highlight** |
 | :---: | :---: |
@@ -25,19 +25,28 @@
 - **Cursor Highlight (`⌃S`)**: Configurable *Circle*, *Squircle*, or *Rhombus* halo, live resize (`⌃=` / `⌃-`), customizable fill/border, independent left-click (`#007AFF`) and right-click (`#FF3B30`) expanding ripple effects, *Show Only on Clicks* mode, and inactivity auto-hide.
 - **Spotlight (`⌃L`)**: Full-screen dimming overlay with *Circle*, *Squircle*, or *Rectangle* cutout, configurable aspect ratio, dim color/opacity, optional border, live resize (`⌃=` / `⌃-`), and optional inactivity auto-hide.
 - **Live Screen Zoom (`⌃Z`)**: Hardware-accelerated `ScreenCaptureKit` (`SCStream` / `IOSurface`) live magnification with zero self-capture recursion. Supports both Magnifying Lens (*Circle*, *Squircle*, *Rectangle*, resizable via `⌃=` / `⌃-`) and Full-Screen Zoom (`⌃/`), `1.5×`–`8.0×` magnification stepping (`⌃.` / `⌃,`) with HUD indicator, and simultaneous Zoom + Annotation Z-ordering.
-- **Native macOS Integration**: Menu bar accessory (`LSUIElement`), optional Dock icon, Launch at Login (`SMAppService`), active-display or all-display annotation, and a 7-tab Preferences window (*General*, *Annotate*, *Whiteboard*, *Cursor*, *Spotlight*, *Zoom*, *Shortcuts*) persisted atomically to TOML with intra-scope shortcut conflict detection.
+- **Native OS Integration**: Menu bar / system tray accessory, Launch at Login (`SMAppService` on macOS, Registry Run key on Windows, XDG autostart on Linux), active-display or all-display annotation, and a 7-tab Preferences window (*General*, *Annotate*, *Whiteboard*, *Cursor*, *Spotlight*, *Zoom*, *Shortcuts*) persisted atomically to TOML with intra-scope shortcut conflict detection.
+
+## Supported Platforms & Installation
+
+- **macOS 13.0+ (Ventura or later)** — Apple Silicon (`arm64`), Intel (`x86_64`), and Universal (`.dmg` / `.zip`).
+  - *Ad-hoc Gatekeeper note*: If macOS blocks first launch, right-click `CueMark.app` → **Open**, or run `xattr -dr com.apple.quarantine /Applications/CueMark.app`.
+- **Windows 10 / 11 (`x86_64`)** — Portable `CueMark-<version>-windows-x86_64.zip` (`cuemark.exe`).
+- **Linux (`x86_64` and `arm64`)** — `.deb` (`amd64` / `arm64`) and portable `.tar.gz` archives (`X11` full support including global hotkeys, pointer tracking, and live zoom; `Wayland` overlay and preferences support via StatusNotifierItem tray / `grim` screenshot capture when available).
+  - Debian/Ubuntu install: `sudo apt install ./cuemark_<version>_amd64.deb` (or `_arm64.deb`).
 
 ## Requirements & Quick Start
 
-- **Requirements**: macOS 13.0+ (Ventura or later) and the Rust toolchain (`cargo`, Rust 2024 edition).
+- **Requirements**: Rust toolchain (`cargo`, Rust 2024 edition).
+  - **macOS**: macOS 13.0+ SDK.
+  - **Linux build dependencies** (Debian/Ubuntu): `pkg-config libx11-dev libxcursor-dev libxrandr-dev libxi-dev libxkbcommon-dev libxcb1-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libwayland-dev libgl1-mesa-dev libegl1-mesa-dev`.
 
 ```bash
-# Build release binary, bundle dist/CueMark.app, lint Info.plist, and ad-hoc sign
+# macOS: build release binary, bundle dist/CueMark.app, lint Info.plist, and ad-hoc sign
 ./scripts/bundle.sh
 open dist/CueMark.app
 
-# Debug bundle or run directly without bundling
-./scripts/bundle.sh --debug
+# Windows / Linux (or macOS debug): run directly
 cargo run --release
 ```
 
@@ -77,33 +86,41 @@ Manage permissions from **Preferences → General**:
 
 ## Configuration & Project Structure
 
-- **User config**: `~/Library/Application Support/CueMark/config.toml` (auto-created on save; partial files fall back to defaults and clamp bounds).
-- **Default screenshot folder**: `~/Pictures/CueMark`
+- **User config**:
+  - **macOS**: `~/Library/Application Support/CueMark/config.toml`
+  - **Windows**: `%APPDATA%\CueMark\config.toml`
+  - **Linux**: `$XDG_CONFIG_HOME/cuemark/config.toml` (defaults to `~/.config/cuemark/config.toml`)
+- **Default screenshot folder**: `~/Pictures/CueMark` (`%USERPROFILE%\Pictures\CueMark` on Windows)
 
 ```text
 .
-├── Cargo.toml / Cargo.lock        # Rust 2024 crate & objc2 / ScreenCaptureKit / global-hotkey deps
-├── resources/Info.plist           # Bundle ID dev.cuemark.app, LSMinimumSystemVersion 13.0, LSUIElement
-├── scripts/bundle.sh              # Builds release/debug binary, generates AppIcon.icns, bundles & signs .app
+├── Cargo.toml / Cargo.lock        # Rust 2024 crate & macOS/Windows/Linux platform dependencies
+├── resources/
+│   ├── Info.plist                 # macOS bundle metadata (dev.cuemark.app, LSMinimumSystemVersion 13.0)
+│   ├── cuemark.desktop            # Linux FreeDesktop application entry
+│   ├── cuemark.ico                # Windows application icon
+│   └── cuemark.png                # Linux/cross-platform 512x512 PNG icon
+├── scripts/bundle.sh              # macOS bundle, AppIcon.icns, signing & DMG/ZIP packager
 ├── src/
 │   ├── geometry.rs                # Coordinates, stroke decimation, smoothing, snapping, hit-testing
-│   ├── config.rs                  # TOML schema, sanitization, atomic persistence, shortcut conflict checks
-│   ├── actions.rs                 # AppAction enum & action dispatch callback
+│   ├── config.rs                  # Cross-platform TOML schema, sanitization, atomic persistence, shortcut conflicts
+│   ├── actions.rs                 # AppAction enum & action dispatch
 │   ├── canvas.rs                  # Per-layer annotation state, modifiers, auto-erase, undo/redo stacks
 │   ├── cursor_state.rs            # Cursor highlight, click ripples, spotlight, and zoom state machine
-│   ├── hotkeys.rs                 # Global & session Carbon/CG hotkey manager
-│   ├── permissions.rs             # Screen Recording, Input Monitoring, Accessibility & SMAppService helpers
-│   ├── lib.rs / main.rs           # Library exports and NSApplication entry point
+│   ├── hotkeys.rs                 # Global & session hotkey manager
+│   ├── permissions.rs             # macOS TCC/SMAppService + Windows Registry / Linux XDG autostart
+│   ├── software_render.rs         # Pure-Rust RGBA software vector renderer, icon generator & PNG export
+│   ├── lib.rs / main.rs           # Library exports and desktop entry point
 │   └── platform/
-│       ├── mod.rs                 # AppController lifecycle, event monitors, 60 Hz active / 20 Hz idle timer
-│       ├── overlay_window.rs      # Transparent non-activating NSPanel overlays & multi-monitor frames
-│       ├── screen_capture.rs      # ScreenCaptureKit SCStream live capture & SCScreenshotManager export
-│       ├── annotate_view.rs       # CoreGraphics annotation rendering, gradients, pressure & inline text
-│       ├── control_bar.rs         # Floating draggable Control Bar & Shortcuts HUD overlay
-│       ├── cursor_overlay.rs      # CAShapeLayer cursor halo, ripples & even-odd Spotlight cutout
-│       ├── zoom_overlay.rs        # Live IOSurface magnifying lens / full-screen zoom & HUD pill
-│       ├── menu_bar.rs            # NSStatusItem menu bar controls & dynamic checkmarks
-│       └── settings_window.rs     # Native 7-tab Preferences window
+│       ├── mod.rs                 # Platform backend router (macos vs desktop)
+│       ├── macos.rs               # macOS AppController lifecycle & event monitors
+│       ├── ...                    # macOS AppKit / CoreGraphics / ScreenCaptureKit modules
+│       └── desktop/               # Cross-platform Windows & Linux eframe/tray-icon/X11/Win32 backend
+│           ├── mod.rs             # DesktopApp lifecycle, hotkeys & global pointer polling
+│           ├── native.rs          # Display enumeration, global pointer, BitBlt / X11 capture & clipboard
+│           ├── overlay.rs         # Transparent overlay, zoom mesh, spotlight annulus, tools & control bar
+│           ├── settings.rs        # Cross-platform 7-tab Preferences viewport
+│           └── tray.rs            # System tray menu (Win32 / Linux KSNI)
 └── tests/
-    └── comprehensive_tests.rs     # Core logic, TOML resilience & CoreGraphics rendering integration tests
+    └── comprehensive_tests.rs     # Core logic, TOML resilience, CoreGraphics & software renderer tests
 ```

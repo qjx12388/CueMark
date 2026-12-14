@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=CueMark
+GenericName=Screen Annotation & Presentation Utility
+Comment=Draw anywhere on screen, switch to a whiteboard, highlight cursor clicks, spotlight, and magnify live screen content
+Exec=cuemark
+Icon=cuemark
+Terminal=false
+Categories=Utility;Presentation;Graphics;
+StartupNotify=false

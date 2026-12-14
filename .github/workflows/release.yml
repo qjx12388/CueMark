@@ -17,7 +17,7 @@ permissions:
 
 jobs:
   build-macos:
-    name: Build & Package macOS (arm64, x86_64, universal)
+    name: macOS (arm64, x86_64, universal)
     runs-on: macos-15
     timeout-minutes: 25
     steps:
@@ -81,6 +81,8 @@ jobs:
           cargo test --locked
           cargo clippy --locked --all-targets -- -D warnings
           cargo clippy --locked --target x86_64-apple-darwin --all-targets -- -D warnings
+          cargo test --locked --features desktop-backend
+          cargo clippy --locked --features desktop-backend --all-targets -- -D warnings
 
       - name: Build and package macOS releases
         shell: bash
@@ -148,14 +150,6 @@ jobs:
           rm -rf "$zip_dir"
           trap - EXIT
 
-      - name: Generate and verify SHA256SUMS.txt
-        shell: bash
-        run: |
-          cd dist
-          shasum -a 256 "CueMark-${RELEASE_VERSION}-macos-"*.dmg "CueMark-${RELEASE_VERSION}-macos-"*.zip | sort -k2 > SHA256SUMS.txt
-          shasum -a 256 -c SHA256SUMS.txt
-          cat SHA256SUMS.txt
-
       - uses: actions/upload-artifact@v4
         with:
           name: macos-release-assets
@@ -164,12 +158,218 @@ jobs:
             dist/CueMark-${{ env.RELEASE_VERSION }}-macos-universal.zip
             dist/CueMark-${{ env.RELEASE_VERSION }}-macos-arm64.dmg
             dist/CueMark-${{ env.RELEASE_VERSION }}-macos-x86_64.dmg
-            dist/SHA256SUMS.txt
+          if-no-files-found: error
+
+  build-windows:
+    name: Windows (x86_64)
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.99.1'
+          components: clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: windows-x86_64
+
+      - name: Set release metadata
+        shell: bash
+        run: |
+          TAG="${{ inputs.tag || github.ref_name }}"
+          echo "RELEASE_TAG=${TAG}" >> "$GITHUB_ENV"
+          echo "RELEASE_VERSION=${TAG#v}" >> "$GITHUB_ENV"
+
+      - name: Verify version consistency
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json, os, re, subprocess
+          version = os.environ["RELEASE_VERSION"]
+          assert re.fullmatch(r"\d+\.\d+\.\d+([.-][0-9A-Za-z.-]+)?", version), f"Invalid version: {version}"
+          meta = json.loads(subprocess.check_output(
+              ["cargo", "metadata", "--no-deps", "--format-version", "1", "--locked"],
+              text=True,
+          ))
+          pkgs = [p for p in meta["packages"] if p["name"] == "cuemark"]
+          assert len(pkgs) == 1 and pkgs[0]["version"] == version, pkgs
+          PY
+
+      - name: Run tests and clippy
+        shell: bash
+        run: |
+          cargo test --locked
+          cargo clippy --locked --all-targets -- -D warnings
+
+      - name: Build and package Windows zip
+        shell: bash
+        run: |
+          cargo build --release --locked
+          rm -rf dist staging
+          mkdir -p dist staging
+          cp target/release/cuemark.exe resources/cuemark.ico README.md staging/
+          ZIP_NAME="CueMark-${RELEASE_VERSION}-windows-x86_64.zip"
+          powershell.exe -NoProfile -Command "Compress-Archive -Path 'staging/*' -DestinationPath \"dist/${ZIP_NAME}\" -Force"
+          rm -rf staging
+
+          mkdir -p verify-win
+          powershell.exe -NoProfile -Command "Expand-Archive -Path \"dist/${ZIP_NAME}\" -DestinationPath 'verify-win' -Force"
+          test -s verify-win/cuemark.exe
+          test -s verify-win/cuemark.ico
+          python - <<'PY'
+          from pathlib import Path
+          raw = Path("verify-win/cuemark.exe").read_bytes()
+          assert raw[:2] == b"MZ", f"Unexpected executable header: {raw[:4]!r}"
+          print(f"Verified Windows binary: {len(raw)} bytes, MZ header OK")
+          PY
+          rm -rf verify-win
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x86_64
+          path: dist/CueMark-${{ env.RELEASE_VERSION }}-windows-x86_64.zip
+          if-no-files-found: error
+
+  build-linux:
+    name: Linux (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: x86_64
+            deb_arch: amd64
+            expected_elf: 'x86-64'
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+            deb_arch: arm64
+            expected_elf: 'ARM aarch64'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - name: Install Linux build dependencies
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config \
+            libx11-dev \
+            libxcursor-dev \
+            libxrandr-dev \
+            libxi-dev \
+            libxkbcommon-dev \
+            libxcb1-dev \
+            libxcb-render0-dev \
+            libxcb-shape0-dev \
+            libxcb-xfixes0-dev \
+            libwayland-dev \
+            libgl1-mesa-dev \
+            libegl1-mesa-dev \
+            dpkg \
+            file
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.99.1'
+          components: clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: linux-${{ matrix.arch }}
+
+      - name: Set release metadata
+        shell: bash
+        run: |
+          TAG="${{ inputs.tag || github.ref_name }}"
+          echo "RELEASE_TAG=${TAG}" >> "$GITHUB_ENV"
+          echo "RELEASE_VERSION=${TAG#v}" >> "$GITHUB_ENV"
+
+      - name: Verify version consistency
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json, os, re, subprocess
+          version = os.environ["RELEASE_VERSION"]
+          assert re.fullmatch(r"\d+\.\d+\.\d+([.-][0-9A-Za-z.-]+)?", version), f"Invalid version: {version}"
+          meta = json.loads(subprocess.check_output(
+              ["cargo", "metadata", "--no-deps", "--format-version", "1", "--locked"],
+              text=True,
+          ))
+          pkgs = [p for p in meta["packages"] if p["name"] == "cuemark"]
+          assert len(pkgs) == 1 and pkgs[0]["version"] == version, pkgs
+          PY
+
+      - name: Run tests and clippy
+        shell: bash
+        run: |
+          cargo test --locked
+          cargo clippy --locked --all-targets -- -D warnings
+
+      - name: Build and package Linux tar.gz and deb
+        shell: bash
+        run: |
+          cargo build --release --locked
+          file target/release/cuemark
+          file target/release/cuemark | grep -q "${{ matrix.expected_elf }}"
+
+          rm -rf dist deb-staging tar-staging
+          mkdir -p dist \
+            deb-staging/DEBIAN \
+            deb-staging/usr/bin \
+            deb-staging/usr/share/applications \
+            deb-staging/usr/share/icons/hicolor/512x512/apps \
+            tar-staging
+
+          cp target/release/cuemark deb-staging/usr/bin/cuemark
+          chmod 755 deb-staging/usr/bin/cuemark
+          cp resources/cuemark.desktop deb-staging/usr/share/applications/cuemark.desktop
+          cp resources/cuemark.png deb-staging/usr/share/icons/hicolor/512x512/apps/cuemark.png
+
+          cat > deb-staging/DEBIAN/control <<EOF
+          Package: cuemark
+          Version: ${RELEASE_VERSION}
+          Section: utils
+          Priority: optional
+          Architecture: ${{ matrix.deb_arch }}
+          Maintainer: CueMark Contributors <qjx12388@gmail.com>
+          Depends: libc6, libgl1, libx11-6
+          Description: Cross-platform screen annotation, whiteboard, cursor highlight, spotlight, and zoom utility
+          EOF
+
+          DEB_PATH="dist/cuemark_${RELEASE_VERSION}_${{ matrix.deb_arch }}.deb"
+          dpkg-deb --build --root-owner-group deb-staging "$DEB_PATH"
+
+          cp target/release/cuemark resources/cuemark.desktop resources/cuemark.png README.md tar-staging/
+          chmod 755 tar-staging/cuemark
+          TAR_PATH="dist/CueMark-${RELEASE_VERSION}-linux-${{ matrix.arch }}.tar.gz"
+          tar -C tar-staging -czf "$TAR_PATH" .
+
+          rm -rf deb-staging tar-staging
+
+          tar -tzf "$TAR_PATH"
+          dpkg-deb --info "$DEB_PATH"
+          dpkg-deb --contents "$DEB_PATH"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-${{ matrix.arch }}
+          path: |
+            dist/CueMark-${{ env.RELEASE_VERSION }}-linux-${{ matrix.arch }}.tar.gz
+            dist/cuemark_${{ env.RELEASE_VERSION }}_${{ matrix.deb_arch }}.deb
           if-no-files-found: error
 
   publish:
     name: Publish GitHub Release
-    needs: [build-macos]
+    needs: [build-macos, build-windows, build-linux]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -184,25 +384,31 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          name: macos-release-assets
           path: release-assets
+          merge-multiple: true
 
-      - name: Verify downloaded artifacts and checksums
+      - name: Verify downloaded artifacts and generate SHA256SUMS.txt
         shell: bash
         run: |
           cd release-assets
           expected=(
+            "CueMark-${RELEASE_VERSION}-linux-arm64.tar.gz"
+            "CueMark-${RELEASE_VERSION}-linux-x86_64.tar.gz"
             "CueMark-${RELEASE_VERSION}-macos-arm64.dmg"
             "CueMark-${RELEASE_VERSION}-macos-universal.dmg"
             "CueMark-${RELEASE_VERSION}-macos-universal.zip"
             "CueMark-${RELEASE_VERSION}-macos-x86_64.dmg"
-            "SHA256SUMS.txt"
+            "CueMark-${RELEASE_VERSION}-windows-x86_64.zip"
+            "cuemark_${RELEASE_VERSION}_amd64.deb"
+            "cuemark_${RELEASE_VERSION}_arm64.deb"
           )
-          test "$(find . -maxdepth 1 -type f | wc -l)" -eq 5
+          test "$(find . -maxdepth 1 -type f | wc -l)" -eq 9
           for f in "${expected[@]}"; do
             test -s "$f"
           done
+          LC_ALL=C sha256sum "${expected[@]}" > SHA256SUMS.txt
           sha256sum -c SHA256SUMS.txt
+          cat SHA256SUMS.txt
 
       - name: Write release notes
         shell: bash
@@ -210,35 +416,36 @@ jobs:
           cat > release-notes.md <<EOF
           ## CueMark ${RELEASE_VERSION}
 
-          Native macOS screen annotation, whiteboard, cursor highlight, spotlight, and live ScreenCaptureKit zoom utility.
-
-          ### Supported Platforms
-          - **macOS 13.0+ (Ventura or later)** — Apple Silicon (\`arm64\`) and Intel (\`x86_64\`)
+          Cross-platform screen annotation, whiteboard, cursor highlight, spotlight, and live screen zoom utility for **macOS**, **Windows**, and **Linux**.
 
           ### Downloads
-          | Artifact | Target | Notes |
+          | Platform | Artifact | Notes |
           |---|---|---|
-          | \`CueMark-${RELEASE_VERSION}-macos-universal.dmg\` | Apple Silicon + Intel | **Recommended** disk image |
-          | \`CueMark-${RELEASE_VERSION}-macos-universal.zip\` | Apple Silicon + Intel | Portable \`.app\` archive |
-          | \`CueMark-${RELEASE_VERSION}-macos-arm64.dmg\` | Apple Silicon (\`arm64\`) | Native Apple Silicon disk image |
-          | \`CueMark-${RELEASE_VERSION}-macos-x86_64.dmg\` | Intel (\`x86_64\`) | Native Intel disk image |
-          | \`SHA256SUMS.txt\` | Checksums | SHA-256 verification file |
+          | **macOS 13.0+** | \`CueMark-${RELEASE_VERSION}-macos-universal.dmg\` | **Recommended** Apple Silicon + Intel disk image |
+          | **macOS 13.0+** | \`CueMark-${RELEASE_VERSION}-macos-universal.zip\` | Portable \`.app\` archive |
+          | **macOS 13.0+** | \`CueMark-${RELEASE_VERSION}-macos-arm64.dmg\` | Native Apple Silicon (\`arm64\`) disk image |
+          | **macOS 13.0+** | \`CueMark-${RELEASE_VERSION}-macos-x86_64.dmg\` | Native Intel (\`x86_64\`) disk image |
+          | **Windows 10 / 11** | \`CueMark-${RELEASE_VERSION}-windows-x86_64.zip\` | Portable \`cuemark.exe\` (\`x86_64\`) |
+          | **Linux (x86_64)** | \`cuemark_${RELEASE_VERSION}_amd64.deb\` | Debian / Ubuntu package |
+          | **Linux (x86_64)** | \`CueMark-${RELEASE_VERSION}-linux-x86_64.tar.gz\` | Portable binary archive |
+          | **Linux (arm64)** | \`cuemark_${RELEASE_VERSION}_arm64.deb\` | Debian / Ubuntu ARM64 package |
+          | **Linux (arm64)** | \`CueMark-${RELEASE_VERSION}-linux-arm64.tar.gz\` | Portable ARM64 binary archive |
+          | **Checksums** | \`SHA256SUMS.txt\` | SHA-256 verification file |
 
           ### Highlights
-          - 7 annotation tools (Freehand, Highlighter, Arrow, Rectangle, Circle, Text with IME/CJK support, stroke-aware Eraser), modifiers, hold-key pass-through, auto-erase, undo/redo, and composite PNG export
+          - 7 annotation tools (Freehand, Highlighter, Arrow, Rectangle, Circle, Text with multi-line support, stroke-aware Eraser), modifiers, hold-key pass-through, auto-erase, undo/redo, and composite PNG export
           - Isolated Whiteboard mode with customizable presets
-          - Cursor Highlight with independent click ripples, Spotlight cutout, and hardware-accelerated Live Screen Zoom (\`1.5×\`–\`8.0×\`)
-          - Menu bar accessory (\`LSUIElement\`), Launch at Login, and native 7-tab Preferences
+          - Cursor Highlight with independent click ripples, Spotlight cutout, and Live Screen Zoom (\`1.5×\`–\`8.0×\`)
+          - Native menu bar / system tray accessory, Launch at Login, and 7-tab Preferences window
 
-          ### First Launch & Verification
-          \`CueMark.app\` is ad-hoc code signed (\`codesign --sign -\`). On first launch, if macOS Gatekeeper blocks opening, right-click \`CueMark.app\` → **Open** (or allow in **System Settings → Privacy & Security**), or run:
-          \`\`\`bash
-          xattr -dr com.apple.quarantine /Applications/CueMark.app
-          \`\`\`
+          ### Platform Notes & Verification
+          - **macOS Gatekeeper**: \`CueMark.app\` is ad-hoc code signed (\`codesign --sign -\`). On first launch, right-click \`CueMark.app\` → **Open** (or allow in **System Settings → Privacy & Security**), or run \`xattr -dr com.apple.quarantine /Applications/CueMark.app\`.
+          - **Linux**: \`sudo apt install ./cuemark_${RELEASE_VERSION}_amd64.deb\` (or \`_arm64.deb\`). Full global hotkeys, pointer tracking, and live zoom work natively on X11; Wayland supports overlay/preferences and \`grim\` capture when available.
 
           Verify downloads with:
           \`\`\`bash
-          shasum -a 256 -c SHA256SUMS.txt
+          shasum -a 256 -c SHA256SUMS.txt   # macOS
+          sha256sum -c SHA256SUMS.txt       # Linux
           \`\`\`
           EOF
 
