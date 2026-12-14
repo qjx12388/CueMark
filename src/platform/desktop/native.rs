@@ -1,5 +1,3 @@
-#[cfg(any(target_os = "windows", target_os = "linux"))]
-use crate::config::HoldKey;
 use crate::geometry::{Point, Rect};
 use crate::software_render::RgbaBuffer;
 

@@ -101,9 +101,8 @@ mod imp {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS};
     use windows_sys::Win32::System::Registry::{
-        HKEY, HKEY_CURRENT_USER, KEY_READ, KEY_SET_VALUE, REG_OPTION_NON_VOLATILE, REG_SZ,
-        RegCloseKey, RegCreateKeyExW, RegDeleteValueW, RegOpenKeyExW, RegQueryValueExW,
-        RegSetValueExW,
+        HKEY, HKEY_CURRENT_USER, KEY_READ, KEY_SET_VALUE, REG_SZ, RegCloseKey, RegCreateKeyW,
+        RegDeleteValueW, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW,
     };
 
     const RUN_SUBKEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
@@ -169,21 +168,9 @@ mod imp {
                 .map_err(|e| format!("failed to locate executable path: {e}"))?;
             let cmd = format!("\"{}\"", exe.display());
             let wide_cmd = to_wide(&cmd);
-            let rc = unsafe {
-                RegCreateKeyExW(
-                    HKEY_CURRENT_USER,
-                    subkey.as_ptr(),
-                    0,
-                    std::ptr::null(),
-                    REG_OPTION_NON_VOLATILE,
-                    KEY_SET_VALUE,
-                    std::ptr::null(),
-                    &mut hkey,
-                    std::ptr::null_mut(),
-                )
-            };
+            let rc = unsafe { RegCreateKeyW(HKEY_CURRENT_USER, subkey.as_ptr(), &mut hkey) };
             if rc != ERROR_SUCCESS {
-                return Err(format!("RegCreateKeyExW failed with error {rc}"));
+                return Err(format!("RegCreateKeyW failed with error {rc}"));
             }
             let bytes_len = (wide_cmd.len() * std::mem::size_of::<u16>()) as u32;
             let set_rc = unsafe {

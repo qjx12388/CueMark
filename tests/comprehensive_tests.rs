@@ -1,3 +1,4 @@
+#[cfg(target_os = "macos")]
 use std::path::PathBuf;
 
 use cuemark::canvas::{AnnotationKind, CanvasEngine, CanvasLayer, ColorSlot, Modifiers, Tool};
@@ -6,11 +7,13 @@ use cuemark::config::{
 };
 use cuemark::cursor_state::{CursorToolsState, MouseButton};
 use cuemark::geometry::{
-    Point, Rect, Rgba, Size, StrokePoint, StrokeStyle, appkit_global_to_flipped_local,
+    Point, Rect, Size, StrokePoint, StrokeStyle, appkit_global_to_flipped_local,
     arrowhead_vertices, decimate_points, hit_test_ellipse, hit_test_polyline, hit_test_rect,
     normalized_fullscreen_zoom_rect, normalized_lens_contents_rect, pressure_width,
     quadratic_midpoints, snap_angle_15, snap_rect_aspect, snap_straight_line,
 };
+#[cfg(target_os = "macos")]
+use cuemark::geometry::Rgba;
 use cuemark::software_render::{export_canvas_png, render_canvas_to_buffer};
 #[cfg(target_os = "macos")]
 use cuemark::platform::annotate_view::draw_canvas_in_context;
